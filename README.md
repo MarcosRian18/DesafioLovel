@@ -63,8 +63,12 @@ docker/
   entrypoint.sh
 docs/
   naporta-fluxo-arquitetura.jpg
+test/
+  auth.e2e-spec.ts
+  orders.e2e-spec.ts
 Dockerfile
 docker-compose.yml
+.env.test
 ```
 
 ## Como executar o desafio
@@ -401,6 +405,118 @@ A resposta é **204**. Depois disso, o pedido não aparece mais em `GET /orders`
 | `PATCH` | `/orders/:id` | Bearer | Edita um pedido |
 | `DELETE` | `/orders/:id` | Bearer | Exclusão lógica |
 
+## Testes automatizados
+
+A suíte usa **Vitest**. Os testes unitários ficam ao lado do código, em `*.spec.ts`. Os testes e2e ficam em `test/` e sobem a API de verdade com Supertest.
+
+Há duas camadas:
+
+| Camada | Comando | O que cobre |
+| --- | --- | --- |
+| Unitário | `npm test` | regra de negócio com Prisma, hasher e token mockados |
+| E2E | `npm run test:e2e` | HTTP real, JWT, validação, banco e concorrência |
+
+### Como executar
+
+Os testes unitários não precisam de banco:
+
+```bash
+npm install
+npx prisma generate
+npm test
+```
+
+Os testes e2e usam o PostgreSQL do Docker na porta `5433` e o banco `naPorta_orders_test`, separado do banco da aplicação. Com o container `naporta-postgres` no ar:
+
+```bash
+docker compose up -d postgres
+npm run test:e2e
+```
+
+O `pretest:e2e` cria o banco de teste se ele ainda não existir e aplica as migrations. As credenciais ficam em `.env.test`.
+
+Para acompanhar os unitários enquanto desenvolve:
+
+```bash
+npm run test:watch
+```
+
+### Sintaxe
+
+Um teste unitário monta o service pelo `Test.createTestingModule`, troca o Prisma por `vi.fn()` e afirma o resultado:
+
+```ts
+it('responde 409 quando o número do pedido já existe', async () => {
+    prisma.order.create.mockRejectedValue(
+        new Prisma.PrismaClientKnownRequestError('Unique constraint failed', {
+            code: 'P2002',
+            clientVersion: '7.10.1',
+        }),
+    );
+
+    await expect(service.create(payload)).rejects.toBeInstanceOf(
+        ConflictException,
+    );
+});
+```
+
+Um teste e2e autentica, chama a rota e confere status e banco:
+
+```ts
+it('POST /orders com o mesmo número responde 409 e não duplica o pedido', async () => {
+    const payload = createOrderPayload('NP-E2E-6001');
+
+    const first = await request(app.getHttpServer())
+        .post('/orders')
+        .set({ Authorization: `Bearer ${token}` })
+        .send(payload);
+
+    const second = await request(app.getHttpServer())
+        .post('/orders')
+        .set({ Authorization: `Bearer ${token}` })
+        .send(payload);
+
+    expect(first.status).toBe(201);
+    expect(second.status).toBe(409);
+    expect(await prisma.order.count({ where: { number: 'NP-E2E-6001' } })).toBe(1);
+});
+```
+
+A API não tem estoque. O caso equivalente no pedido é quantidade inválida: `quantity` negativa ou zero responde **400**.
+
+### O que cada arquivo cobre
+
+| Arquivo | Tipo | Casos |
+| --- | --- | --- |
+| `src/orders/orders.service.spec.ts` | unitário | criar, 409 de número duplicado, filtros, 404, soft delete, período inválido, troca de itens |
+| `src/auth/auth.service.spec.ts` | unitário | login ok, usuário inexistente, senha incorreta |
+| `src/users/users.service.spec.ts` | unitário | cadastro sem devolver senha, e-mail duplicado |
+| `test/auth.e2e-spec.ts` | e2e | health, login, 401 sem token, cadastro, e-mail duplicado, senha fraca |
+| `test/orders.e2e-spec.ts` | e2e | CRUD, filtros, soft delete, 409, concorrência, vários pedidos, quantidade/preço inválidos, UUID inválido |
+
+### Resultados
+
+Execução em 30/12/2026, com Node.js 22 e PostgreSQL 17 do Docker:
+
+```text
+npm test
+ Test Files  3 passed (3)
+      Tests  13 passed (13)
+
+npm run test:e2e
+ Test Files  2 passed (2)
+      Tests  18 passed (18)
+```
+
+Total: **31 testes**, todos passando.
+
+Os casos de pedido que o e2e confirma no banco:
+
+- repetir `POST /orders` com o mesmo número responde **409** e mantém **1** registro
+- dois `POST` simultâneos com o mesmo número geram um **201** e um **409**, com **1** registro
+- três `POST` com números diferentes criam **3** pedidos
+- `quantity: -2`, `quantity: 0` e `price: 0` respondem **400** e não gravam pedido
+
 ## Tratamento de erros
 
 A API responde no formato padrão do NestJS:
@@ -441,6 +557,8 @@ npm run start:dev          # sobe a API em modo watch
 npm run build              # compila o projeto
 npm run start:prod         # executa a versão compilada
 npm test                   # testes unitários
+npm run test:watch         # testes unitários em modo watch
+npm run test:e2e           # testes e2e com banco de teste
 npm run lint               # análise estática com oxlint
 npx prisma studio          # abre o banco no navegador
 ```
