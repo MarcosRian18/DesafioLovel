@@ -1,4 +1,8 @@
-import { ConflictException, NotFoundException } from '@nestjs/common';
+import {
+    BadRequestException,
+    ConflictException,
+    NotFoundException,
+} from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { OrderStatus, Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -156,4 +160,55 @@ describe('OrdersService', () => {
             },
         });
     });
+
+    it('responde 404 ao excluir um pedido inexistente ou já excluído', async () => {
+        prisma.order.updateMany.mockResolvedValue({ count: 0 });
+
+        await expect(service.remove(order.id)).rejects.toBeInstanceOf(
+            NotFoundException,
+        );
+    });
+
+    it('rejeita período com data inicial maior que a data final', async () => {
+        await expect(
+            service.findAll({
+                startDate: '2026-01-10',
+                endDate: '2026-01-01',
+            }),
+        ).rejects.toBeInstanceOf(BadRequestException);
+
+        expect(prisma.order.findMany).not.toHaveBeenCalled();
+    });
+
+    it('substitui os itens do pedido na edição', async () => {
+        prisma.order.findFirst.mockResolvedValue(order);
+        prisma.orderItem.deleteMany.mockResolvedValue({ count: 1 });
+        prisma.order.update.mockResolvedValue({
+            ...order,
+            items: [
+                {
+                    ...order.items[0],
+                    description: 'Gelo reutilizável',
+                    quantity: 2,
+                },
+            ],
+        });
+
+        const result = await service.update(order.id, {
+            items: [
+                {
+                    description: 'Gelo reutilizável',
+                    price: 19.5,
+                    quantity: 2,
+                },
+            ],
+        });
+
+        expect(prisma.orderItem.deleteMany).toHaveBeenCalledWith({
+            where: { orderId: order.id },
+        });
+        expect(result.items[0]?.description).toBe('Gelo reutilizável');
+        expect(result.items[0]?.quantity).toBe(2);
+    });
 });
+
