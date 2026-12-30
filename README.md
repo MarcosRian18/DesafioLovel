@@ -118,7 +118,7 @@ Não é necessário criar o banco nem rodar `npm install` nesse caminho.
 
 Abra [http://localhost:3000](http://localhost:3000). O navegador deve mostrar um JSON com `status: ok` e a lista de rotas.
 
-Os testes de login e pedidos continuam no Thunder Client, porque o navegador só faz `GET`.
+Os testes de login e pedidos continuam no Thunder Client,insomnia ou postman, porque o navegador só faz `GET`.
 
 Usuário de demonstração:
 
