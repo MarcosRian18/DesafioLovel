@@ -67,38 +67,88 @@ Dockerfile
 docker-compose.yml
 ```
 
-## Execução recomendada com Docker
+## Como executar o desafio
 
-Este é o caminho mais simples para o entrevistador: não precisa instalar Node.js nem PostgreSQL na máquina.
+Há dois caminhos:
+
+1. **Docker**: recomendado para o entrevistador. Não precisa instalar Node.js nem PostgreSQL.
+2. **Local**: usa Node.js e o PostgreSQL da máquina.
+
+Nos dois casos, o primeiro passo é baixar o código.
+
+### 1. Clonar o repositório
+
+```bash
+git clone https://github.com/MarcosRian18/DesafioLovel.git
+cd DesafioLovel
+```
+
+Se o projeto veio em um `.zip`, extraia o arquivo e entre na pasta do backend.
+
+Confira se está no lugar certo: a pasta precisa ter `package.json`, `prisma/` e, no caminho Docker, `docker-compose.yml`.
+
+---
+
+## Execução com Docker
 
 ### Pré-requisitos
 
-- Docker Desktop em execução
+- Git
+- Docker Desktop aberto e em execução
 
-### Subir a aplicação
+### 2. Subir API e banco
 
-Na pasta `lovel-back-end`:
+Na pasta do projeto:
 
 ```bash
 docker compose up --build
 ```
 
-Na primeira execução o Docker:
+Esse comando baixa as imagens, instala as dependências dentro do container e sobe os dois serviços. Na primeira execução o Docker:
 
-1. sobe o PostgreSQL
-2. espera o banco ficar saudável
+1. cria o banco `naPorta_orders`
+2. espera o PostgreSQL ficar saudável
 3. aplica as migrations
 4. executa o seed
 5. inicia a API
 
-Quando o log mostrar que a API iniciou, abra [http://localhost:3000](http://localhost:3000). O navegador deve mostrar um JSON com `status: ok` e a lista de rotas. Os testes de login e pedidos continuam no Thunder Client, porque o navegador só faz `GET`.
+Não é necessário criar o banco nem rodar `npm install` nesse caminho.
+
+### 3. Conferir se a API subiu
+
+Abra [http://localhost:3000](http://localhost:3000). O navegador deve mostrar um JSON com `status: ok` e a lista de rotas.
+
+Os testes de login e pedidos continuam no Thunder Client, porque o navegador só faz `GET`.
 
 Usuário de demonstração:
 
 - e-mail: `admin@naporta.com`
 - senha: `Admin@123`
 
-Para encerrar:
+### 4. Ver o banco do container
+
+O PostgreSQL do Docker fica em `localhost:5433`, para não conflitar com um PostgreSQL local na porta `5432`.
+
+Pelo terminal:
+
+```bash
+docker exec -it naporta-postgres psql -U postgres -d naPorta_orders
+```
+
+```sql
+\dt
+SELECT number, status, "deletedAt" FROM "Order";
+```
+
+Pelo pgAdmin:
+
+- **Host:** `localhost`
+- **Port:** `5433`
+- **Database:** `naPorta_orders`
+- **Username:** `postgres`
+- **Password:** `postgres`
+
+### 5. Encerrar
 
 ```bash
 docker compose down
@@ -115,48 +165,66 @@ Portas usadas pelo Compose:
 - API: `localhost:3000`
 - PostgreSQL do Docker: `localhost:5433`
 
-A porta `5433` evita conflito com um PostgreSQL local que já esteja em `5432`. Dentro da rede do Docker, a API fala com o banco em `postgres:5432`.
+Dentro da rede do Docker, a API fala com o banco em `postgres:5432`.
+
+---
 
 ## Execução local sem Docker
 
-Use este caminho se quiser rodar a API direto na máquina.
+Use este caminho para rodar a API direto na máquina.
 
 ### Pré-requisitos
 
+- Git
 - Node.js 22+
 - npm
 - PostgreSQL 17 (ou compatível) em execução na porta `5432`
 
-### Passo a passo
+Confira as versões:
 
-Todos os comandos abaixo devem ser rodados na pasta `lovel-back-end`.
+```bash
+git --version
+node -v
+npm -v
+```
 
-### 1. Instalar as dependências
+### 2. Instalar as dependências
+
+Na pasta do projeto:
 
 ```bash
 npm install
 ```
 
-### 2. Criar o banco no PostgreSQL
+### 3. Criar o banco no PostgreSQL
 
-No pgAdmin, ou no `psql`, crie o banco:
+O banco precisa existir antes das migrations. No pgAdmin:
+
+1. conecte no servidor local
+2. clique com o botão direito em **Databases**
+3. escolha **Create > Database**
+4. use o nome `naPorta_orders`
+
+Ou pelo `psql`:
 
 ```sql
 CREATE DATABASE "naPorta_orders";
 ```
 
-### 3. Configurar as variáveis de ambiente
+### 4. Configurar as variáveis de ambiente
 
-Copie o exemplo e ajuste usuário, senha e segredo:
+Copie o exemplo e ajuste usuário, senha e segredo.
 
-```bash
-copy .env.example .env
-```
-
-No PowerShell, o mesmo arquivo pode ser criado com:
+No Windows:
 
 ```powershell
 Copy-Item .env.example .env
+```
+
+No Linux ou macOS:
+
+```bash
+cp .env.example .env
 ```
 
 Conteúdo esperado:
@@ -169,17 +237,25 @@ JWT_SECRET="uma-chave-com-pelo-menos-32-caracteres"
 JWT_EXPIRES_IN="8h"
 ```
 
-O `JWT_SECRET` precisa ter no mínimo 32 caracteres. Sem isso a aplicação não inicia.
+Troque `SUA_SENHA` pela senha do PostgreSQL local. O `JWT_SECRET` precisa ter no mínimo 32 caracteres. Sem isso a aplicação não inicia.
 
-### 4. Gerar as tabelas
+### 5. Gerar o client do Prisma
+
+O client gerado não vai no Git. Depois do `npm install`, rode:
+
+```bash
+npx prisma generate
+```
+
+### 6. Gerar as tabelas
 
 ```bash
 npx prisma migrate dev
 ```
 
-Se o Prisma pedir um nome para a migration e o banco já estiver atualizado, pode confirmar. Em um banco novo, esse comando cria `User`, `Order` e `OrderItem`.
+Em um banco novo, esse comando cria `User`, `Order` e `OrderItem`.
 
-### 5. Popular dados de demonstração
+### 7. Popular dados de demonstração
 
 ```bash
 npx prisma db seed
@@ -192,7 +268,7 @@ O seed cria:
 
 O `NP-1005` já entra como excluído, para demonstrar o soft delete.
 
-### 6. Subir a API
+### 8. Subir a API
 
 ```bash
 npm run start:dev
@@ -200,7 +276,9 @@ npm run start:dev
 
 A API fica disponível em [http://localhost:3000](http://localhost:3000).
 
-### 7. Conferir se subiu
+### 9. Conferir se subiu
+
+Abra [http://localhost:3000](http://localhost:3000). Deve aparecer um JSON com `status: ok`.
 
 Sem token, a listagem de pedidos deve responder **401**:
 
@@ -314,6 +392,7 @@ A resposta é **204**. Depois disso, o pedido não aparece mais em `GET /orders`
 
 | Método | Rota | Auth | Descrição |
 | --- | --- | --- | --- |
+| `GET` | `/` | Pública | Status da API e lista de rotas |
 | `POST` | `/users/register` | Pública | Cadastra usuário |
 | `POST` | `/auth/sign-in` | Pública | Login e JWT |
 | `POST` | `/orders` | Bearer | Cria pedido |
@@ -354,13 +433,23 @@ Regras aplicadas:
 ```bash
 docker compose up --build  # sobe API + PostgreSQL
 docker compose down        # encerra os containers
+npm install                # instala as dependências
+npx prisma generate        # gera o client do Prisma
+npx prisma migrate dev     # cria/atualiza as tabelas
+npx prisma db seed         # recria os dados de demonstração
 npm run start:dev          # sobe a API em modo watch
 npm run build              # compila o projeto
 npm run start:prod         # executa a versão compilada
 npm test                   # testes unitários
 npm run lint               # análise estática com oxlint
-npx prisma db seed         # recria os dados de demonstração
 npx prisma studio          # abre o banco no navegador
+```
+
+No Docker, o Prisma Studio precisa apontar para a porta `5433`:
+
+```powershell
+$env:DATABASE_URL="postgresql://postgres:postgres@localhost:5433/naPorta_orders?schema=public"
+npx prisma studio
 ```
 
 ## Modelo do pedido
@@ -382,6 +471,7 @@ npx prisma studio          # abre o banco no navegador
 ## Observações
 
 - As rotas de `/orders` exigem JWT. Sem o header `Authorization`, a API responde **401**.
+- `GET /` é público e serve só para confirmar que a API está no ar.
 - `npx prisma db seed` pode ser executado de novo: o usuário admin e os pedidos do seed são atualizados pelo número/e-mail.
-- Para inspecionar `deletedAt` depois de um `DELETE`, use `npx prisma studio`.
+- Para inspecionar `deletedAt` depois de um `DELETE`, use `npx prisma studio` ou o `psql` do container.
 - Se a porta `3000` já estiver em uso, encerre a API local antes de `docker compose up --build`.
