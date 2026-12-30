@@ -1,0 +1,37 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: naporta-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: naPorta_orders
+    ports:
+      - "5433:5432"
+    volumes:
+      - naporta_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d naPorta_orders"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build: .
+    container_name: naporta-api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: development
+      PORT: 3000
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/naPorta_orders?schema=public
+      JWT_SECRET: naporta-desafio-jwt-secret-32chars
+      JWT_EXPIRES_IN: 8h
+    ports:
+      - "3000:3000"
+
+volumes:
+  naporta_pgdata:

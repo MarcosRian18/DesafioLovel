@@ -45,7 +45,7 @@ Decisões principais:
 - **Soft delete**: `DELETE /orders/:id` preenche `deletedAt`. O pedido some da listagem e continua no banco.
 - **DTOs com class-validator**: body e query são validados antes de chegar no service.
 
-A imagem do topo também mostra a divisão em containers (`API :3000` e `PostgreSQL :5432`). Hoje a execução documentada abaixo é local: Node.js na porta 3000 e PostgreSQL na porta 5432.
+A imagem do topo mostra a divisão em containers: `API :3000` e `PostgreSQL :5432`. No Docker, o entrevistador sobe os dois serviços juntos. Fora do Docker, a API continua em `localhost:3000` e o PostgreSQL local em `localhost:5432`.
 
 ### Estrutura de pastas
 
@@ -59,17 +59,75 @@ prisma/
   schema.prisma
   seed.ts
   migrations/
+docker/
+  entrypoint.sh
 docs/
   naporta-fluxo-arquitetura.jpg
+Dockerfile
+docker-compose.yml
 ```
 
-## Pré-requisitos
+## Execução recomendada com Docker
+
+Este é o caminho mais simples para o entrevistador: não precisa instalar Node.js nem PostgreSQL na máquina.
+
+### Pré-requisitos
+
+- Docker Desktop em execução
+
+### Subir a aplicação
+
+Na pasta `lovel-back-end`:
+
+```bash
+docker compose up --build
+```
+
+Na primeira execução o Docker:
+
+1. sobe o PostgreSQL
+2. espera o banco ficar saudável
+3. aplica as migrations
+4. executa o seed
+5. inicia a API
+
+Quando o log mostrar que a API iniciou, abra [http://localhost:3000](http://localhost:3000). O navegador deve mostrar um JSON com `status: ok` e a lista de rotas. Os testes de login e pedidos continuam no Thunder Client, porque o navegador só faz `GET`.
+
+Usuário de demonstração:
+
+- e-mail: `admin@naporta.com`
+- senha: `Admin@123`
+
+Para encerrar:
+
+```bash
+docker compose down
+```
+
+Para encerrar e apagar o volume do banco:
+
+```bash
+docker compose down -v
+```
+
+Portas usadas pelo Compose:
+
+- API: `localhost:3000`
+- PostgreSQL do Docker: `localhost:5433`
+
+A porta `5433` evita conflito com um PostgreSQL local que já esteja em `5432`. Dentro da rede do Docker, a API fala com o banco em `postgres:5432`.
+
+## Execução local sem Docker
+
+Use este caminho se quiser rodar a API direto na máquina.
+
+### Pré-requisitos
 
 - Node.js 22+
 - npm
 - PostgreSQL 17 (ou compatível) em execução na porta `5432`
 
-## Passo a passo para executar
+### Passo a passo
 
 Todos os comandos abaixo devem ser rodados na pasta `lovel-back-end`.
 
@@ -294,13 +352,15 @@ Regras aplicadas:
 ## Scripts úteis
 
 ```bash
-npm run start:dev    # sobe a API em modo watch
-npm run build        # compila o projeto
-npm run start:prod   # executa a versão compilada
-npm test             # testes unitários
-npm run lint         # análise estática com oxlint
-npx prisma db seed   # recria os dados de demonstração
-npx prisma studio    # abre o banco no navegador
+docker compose up --build  # sobe API + PostgreSQL
+docker compose down        # encerra os containers
+npm run start:dev          # sobe a API em modo watch
+npm run build              # compila o projeto
+npm run start:prod         # executa a versão compilada
+npm test                   # testes unitários
+npm run lint               # análise estática com oxlint
+npx prisma db seed         # recria os dados de demonstração
+npx prisma studio          # abre o banco no navegador
 ```
 
 ## Modelo do pedido
@@ -324,3 +384,4 @@ npx prisma studio    # abre o banco no navegador
 - As rotas de `/orders` exigem JWT. Sem o header `Authorization`, a API responde **401**.
 - `npx prisma db seed` pode ser executado de novo: o usuário admin e os pedidos do seed são atualizados pelo número/e-mail.
 - Para inspecionar `deletedAt` depois de um `DELETE`, use `npx prisma studio`.
+- Se a porta `3000` já estiver em uso, encerre a API local antes de `docker compose up --build`.
