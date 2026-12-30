@@ -1,132 +1,326 @@
-<p align="center">
-  <a href="http://nestjs.com/" target="blank"><img src="https://nestjs.com/img/logo-small.svg" width="120" alt="Nest Logo" /></a>
-</p>
+# naPorta Orders API
 
-[circleci-image]: https://img.shields.io/circleci/build/github/nestjs/nest/master?token=abc123def456
-[circleci-url]: https://circleci.com/gh/nestjs/nest
+API REST para o portal da **naPorta** gerenciar pedidos de entrega. O cliente autentica com JWT, cria pedidos, lista, filtra, edita e exclui de forma lógica.
 
-  <p align="center">A progressive <a href="http://nodejs.org" target="_blank">Node.js</a> framework for building efficient and scalable server-side applications.</p>
-    <p align="center">
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/v/@nestjs/core.svg" alt="NPM Version" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/l/@nestjs/core.svg" alt="Package License" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/dm/@nestjs/common.svg" alt="NPM Downloads" /></a>
-<a href="https://circleci.com/gh/nestjs/nest" target="_blank"><img src="https://img.shields.io/circleci/build/github/nestjs/nest/master" alt="CircleCI" /></a>
-<a href="https://discord.gg/G7Qnnhy" target="_blank"><img src="https://img.shields.io/badge/discord-online-brightgreen.svg" alt="Discord"/></a>
-<a href="https://opencollective.com/nest#backer" target="_blank"><img src="https://opencollective.com/nest/backers/badge.svg" alt="Backers on Open Collective" /></a>
-<a href="https://opencollective.com/nest#sponsor" target="_blank"><img src="https://opencollective.com/nest/sponsors/badge.svg" alt="Sponsors on Open Collective" /></a>
-  <a href="https://paypal.me/kamilmysliwiec" target="_blank"><img src="https://img.shields.io/badge/Donate-PayPal-ff3f59.svg" alt="Donate us"/></a>
-    <a href="https://opencollective.com/nest#sponsor"  target="_blank"><img src="https://img.shields.io/badge/Support%20us-Open%20Collective-41B883.svg" alt="Support us"></a>
-  <a href="https://twitter.com/nestframework" target="_blank"><img src="https://img.shields.io/twitter/follow/nestframework.svg?style=social&label=Follow" alt="Follow us on Twitter"></a>
-</p>
-  <!--[![Backers on Open Collective](https://opencollective.com/nest/backers/badge.svg)](https://opencollective.com/nest#backer)
-  [![Sponsors on Open Collective](https://opencollective.com/nest/sponsors/badge.svg)](https://opencollective.com/nest#sponsor)-->
+![Fluxo da aplicação](docs/naporta-fluxo-arquitetura.jpg)
 
-## Description
+## O problema que resolve
 
-[Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
+A operação precisa de um backend único para o portal web consultar e atualizar pedidos. Sem essa API, o portal não consegue:
 
-## Project setup
+- autenticar quem acessa os dados
+- registrar um pedido com cliente, endereço e itens
+- localizar pedidos por número, status ou período
+- corrigir um pedido sem recriar o cadastro
+- remover um pedido da operação sem apagar o histórico
 
-```bash
-$ npm install
+Esta API cobre esse fluxo de ponta a ponta.
+
+## Arquitetura
+
+A aplicação segue o padrão modular do NestJS. Cada capacidade fica no próprio módulo, o controller cuida só do HTTP e o service concentra a regra de negócio.
+
+```text
+Cliente (portal / Thunder Client)
+        │  REST + Authorization: Bearer <token>
+        ▼
+API NestJS
+  ├── AuthModule     login e emissão do JWT
+  ├── UsersModule    cadastro de usuário
+  ├── OrdersModule   CRUD e filtros de pedidos
+  └── PrismaModule   acesso ao banco
+        │
+        ▼
+PostgreSQL
+  ├── User
+  ├── Order
+  └── OrderItem
 ```
 
-## Compile and run the project
+Decisões principais:
 
-```bash
-# development
-$ npm run start
+- **NestJS + TypeScript**: organização por módulos, injeção de dependência e validação na entrada.
+- **PostgreSQL + Prisma**: banco relacional, migrations e seed.
+- **JWT Bearer**: rotas de pedidos exigem token. Cadastro e login são públicos.
+- **Soft delete**: `DELETE /orders/:id` preenche `deletedAt`. O pedido some da listagem e continua no banco.
+- **DTOs com class-validator**: body e query são validados antes de chegar no service.
 
-# watch mode
-$ npm run start:dev
+A imagem do topo também mostra a divisão em containers (`API :3000` e `PostgreSQL :5432`). Hoje a execução documentada abaixo é local: Node.js na porta 3000 e PostgreSQL na porta 5432.
 
-# production mode
-$ npm run start:prod
+### Estrutura de pastas
+
+```text
+src/
+  auth/       login JWT
+  users/      cadastro
+  orders/     pedidos, DTOs e regras
+  prisma/     conexão com o banco
+prisma/
+  schema.prisma
+  seed.ts
+  migrations/
+docs/
+  naporta-fluxo-arquitetura.jpg
 ```
 
-## Run tests
+## Pré-requisitos
+
+- Node.js 22+
+- npm
+- PostgreSQL 17 (ou compatível) em execução na porta `5432`
+
+## Passo a passo para executar
+
+Todos os comandos abaixo devem ser rodados na pasta `lovel-back-end`.
+
+### 1. Instalar as dependências
 
 ```bash
-# unit tests
-$ npm run test
-
-# e2e tests
-$ npm run test:e2e
-
-# test coverage
-$ npm run test:cov
+npm install
 ```
 
-## Deployment
+### 2. Criar o banco no PostgreSQL
 
-When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.
+No pgAdmin, ou no `psql`, crie o banco:
 
-If you are looking for a cloud-based platform to deploy your NestJS application, check out [Mau](https://mau.nestjs.com), our official platform for deploying NestJS applications on AWS. Mau makes deployment straightforward and fast, requiring just a few simple steps:
+```sql
+CREATE DATABASE "naPorta_orders";
+```
+
+### 3. Configurar as variáveis de ambiente
+
+Copie o exemplo e ajuste usuário, senha e segredo:
 
 ```bash
-$ npm install -g @nestjs/mau
-$ mau deploy
+copy .env.example .env
 ```
 
-With Mau, you can deploy your application in just a few clicks, allowing you to focus on building features rather than managing infrastructure.
+No PowerShell, o mesmo arquivo pode ser criado com:
 
-## Observability
+```powershell
+Copy-Item .env.example .env
+```
 
-In production applications, observability is essential for understanding how your system behaves, detecting issues early, and maintaining reliable performance.
+Conteúdo esperado:
 
-[NestJS Observe](https://observe.nestjs.com) automatically instruments your NestJS application, giving you deep visibility into your system with minimal setup:
+```env
+NODE_ENV=development
+PORT=3000
+DATABASE_URL="postgresql://postgres:SUA_SENHA@localhost:5432/naPorta_orders?schema=public"
+JWT_SECRET="uma-chave-com-pelo-menos-32-caracteres"
+JWT_EXPIRES_IN="8h"
+```
 
-- **Distributed tracing:** Follow requests across services and understand how they flow through your system.
-- **Waterfall analysis:** Visualize request execution and identify slow operations, bottlenecks, and unexpected delays.
-- **Performance analysis:** Analyze application performance in real time and quickly pinpoint areas that need optimization.
-- **Metrics:** Track key application and infrastructure metrics to understand system health and performance trends.
-- **Logging:** Centralize and correlate logs with traces and other telemetry to make debugging easier.
-- **Error tracking:** Detect errors quickly and investigate their root causes with the surrounding context.
-- **SLA monitoring:** Track service-level objectives and identify when your application is approaching or exceeding defined thresholds.
-- **Alarms and alerts:** Set up alerts for critical errors, performance degradation, SLA violations, and other anomalies so your team can react quickly.
+O `JWT_SECRET` precisa ter no mínimo 32 caracteres. Sem isso a aplicação não inicia.
 
-To add it to this project, run this and approve the code it prints at [observe.nestjs.com/link](https://observe.nestjs.com/link) - signing up for free if you have no account:
+### 4. Gerar as tabelas
 
 ```bash
-$ npx @nestjs/observe link
+npx prisma migrate dev
 ```
 
-It installs `@nestjs/observe`, wires it into `AppModule` and `main.ts`, and writes the app key and secret into `.env`, which every `nest start` script (`start`, `start:dev`, `start:debug`) then loads. In production, set `OBSERVE_APP_KEY` and `OBSERVE_APP_SECRET` in the environment instead.
+Se o Prisma pedir um nome para a migration e o banco já estiver atualizado, pode confirmar. Em um banco novo, esse comando cria `User`, `Order` e `OrderItem`.
 
-Or do it by hand:
+### 5. Popular dados de demonstração
 
 ```bash
-$ npm install @nestjs/observe
+npx prisma db seed
 ```
 
-Then follow the [setup guide](https://docs.nestjs.com/observability/sdk) - it takes a single import and an app key.
+O seed cria:
 
-The free plan needs no payment details and covers 300,000 events a month. You can also browse the [live demo](https://www.observe-demo.nestjs.com/dashboard) first - the whole dashboard over a busy service's data, with nothing to install.
+- usuário `admin@naporta.com` com senha `Admin@123`
+- pedidos `NP-1001` a `NP-1005`
 
-## Resources
+O `NP-1005` já entra como excluído, para demonstrar o soft delete.
 
-Check out a few resources that may come in handy when working with NestJS:
+### 6. Subir a API
 
-- Visit the [NestJS Documentation](https://docs.nestjs.com) to learn more about the framework.
-- For questions and support, please visit our [Discord channel](https://discord.gg/G7Qnnhy).
-- To dive deeper and get more hands-on experience, check out our official video [courses](https://courses.nestjs.com/).
-- Deploy your application to AWS with the help of [NestJS Mau](https://mau.nestjs.com) in just a few clicks.
-- Auto-instrument your application with [NestJS Observe](https://observe.nestjs.com). Distributed tracing, metrics, and logging made easy. Error tracking and performance monitoring for your NestJS applications.
-- Visualize your application graph and interact with the NestJS application in real-time using [NestJS Devtools](https://devtools.nestjs.com).
-- Need help with your project (part-time to full-time)? Check out our official [enterprise support](https://enterprise.nestjs.com).
-- To stay in the loop and get updates, follow us on [X](https://x.com/nestframework) and [LinkedIn](https://linkedin.com/company/nestjs).
-- Looking for a job, or have a job to offer? Check out our official [Jobs board](https://jobs.nestjs.com).
+```bash
+npm run start:dev
+```
 
-## Support
+A API fica disponível em [http://localhost:3000](http://localhost:3000).
 
-Nest is an MIT-licensed open source project. It can grow thanks to the sponsors and support by the amazing backers. If you'd like to join them, please [read more here](https://docs.nestjs.com/support).
+### 7. Conferir se subiu
 
-## Stay in touch
+Sem token, a listagem de pedidos deve responder **401**:
 
-- Author - [Kamil Myśliwiec](https://twitter.com/kammysliwiec)
-- Website - [https://nestjs.com](https://nestjs.com/)
-- Twitter - [@nestframework](https://twitter.com/nestframework)
+```bash
+curl http://localhost:3000/orders
+```
 
-## License
+## Como testar o fluxo completo
 
-Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
+Use o Thunder Client, Insomnia ou `curl`.
+
+### 1. Login
+
+`POST /auth/sign-in`
+
+```json
+{
+  "email": "admin@naporta.com",
+  "password": "Admin@123"
+}
+```
+
+A resposta traz `accessToken`. Nas próximas chamadas, envie:
+
+```text
+Authorization: Bearer SEU_TOKEN
+```
+
+### 2. Cadastro de outro usuário (opcional)
+
+`POST /users/register`
+
+```json
+{
+  "name": "Maria Silva",
+  "email": "maria@email.com",
+  "password": "Senha@123"
+}
+```
+
+A senha precisa ter no mínimo 6 caracteres, com maiúscula, minúscula, número e símbolo.
+
+### 3. Criar pedido
+
+`POST /orders`
+
+```json
+{
+  "number": "NP-2001",
+  "estimatedDeliveryAt": "2026-01-10",
+  "customer": {
+    "name": "Maria Silva",
+    "document": "12345678901"
+  },
+  "deliveryAddress": "Rua das Flores, 100 - São Paulo/SP",
+  "items": [
+    {
+      "description": "Caixa térmica",
+      "price": 89.9,
+      "quantity": 1
+    }
+  ]
+}
+```
+
+### 4. Listar pedidos
+
+`GET /orders`
+
+Retorna só pedidos ativos, do mais recente para o mais antigo.
+
+### 5. Filtrar pedidos
+
+Os filtros vão na URL:
+
+| Filtro | Exemplo |
+| --- | --- |
+| Número | `GET /orders?number=NP-1002` |
+| Status | `GET /orders?status=PENDING` |
+| Período | `GET /orders?startDate=2026-01-01&endDate=2026-01-03` |
+| Combinado | `GET /orders?status=PROCESSING&startDate=2026-01-02&endDate=2026-01-02` |
+
+O período usa a data de criação (`createdAt`). Status aceitos: `PENDING`, `PROCESSING`, `SHIPPED`, `DELIVERED`, `CANCELLED`.
+
+### 6. Buscar um pedido
+
+`GET /orders/:id`
+
+Use o `id` retornado na listagem.
+
+### 7. Editar um pedido
+
+`PATCH /orders/:id`
+
+```json
+{
+  "status": "PROCESSING",
+  "deliveryAddress": "Rua das Flores, 150 - São Paulo/SP"
+}
+```
+
+Se `items` for enviado, a lista antiga é substituída pela nova.
+
+### 8. Excluir um pedido
+
+`DELETE /orders/:id`
+
+A resposta é **204**. Depois disso, o pedido não aparece mais em `GET /orders` e `GET /orders/:id` responde **404**.
+
+## Rotas
+
+| Método | Rota | Auth | Descrição |
+| --- | --- | --- | --- |
+| `POST` | `/users/register` | Pública | Cadastra usuário |
+| `POST` | `/auth/sign-in` | Pública | Login e JWT |
+| `POST` | `/orders` | Bearer | Cria pedido |
+| `GET` | `/orders` | Bearer | Lista e filtra pedidos |
+| `GET` | `/orders/:id` | Bearer | Busca um pedido |
+| `PATCH` | `/orders/:id` | Bearer | Edita um pedido |
+| `DELETE` | `/orders/:id` | Bearer | Exclusão lógica |
+
+## Tratamento de erros
+
+A API responde no formato padrão do NestJS:
+
+```json
+{
+  "statusCode": 404,
+  "message": "Pedido não encontrado",
+  "error": "Not Found"
+}
+```
+
+| Status | Quando acontece |
+| --- | --- |
+| `400` | Body ou query inválidos, campo extra, UUID malformado, ou `startDate` maior que `endDate` |
+| `401` | Token ausente, inválido ou expirado; e-mail ou senha incorretos no login |
+| `404` | Pedido inexistente ou já excluído |
+| `409` | E-mail já cadastrado ou número de pedido já existente |
+
+Regras aplicadas:
+
+- O `ValidationPipe` global remove e rejeita campos não declarados (`whitelist` + `forbidNonWhitelisted`).
+- Login com e-mail inexistente e senha errada devolve a mesma mensagem: `E-mail ou senha inválidos`.
+- Número de pedido duplicado é tratado pela constraint única do banco e convertido em **409**.
+- Pedido excluído é tratado como inexistente nas consultas, edições e exclusões seguintes.
+- A senha nunca volta na resposta. O cadastro devolve só `id`, `name`, `email` e `createdAt`.
+
+## Scripts úteis
+
+```bash
+npm run start:dev    # sobe a API em modo watch
+npm run build        # compila o projeto
+npm run start:prod   # executa a versão compilada
+npm test             # testes unitários
+npm run lint         # análise estática com oxlint
+npx prisma db seed   # recria os dados de demonstração
+npx prisma studio    # abre o banco no navegador
+```
+
+## Modelo do pedido
+
+| Campo | Descrição |
+| --- | --- |
+| `id` | Identificador UUID |
+| `number` | Número único do pedido |
+| `status` | Situação atual |
+| `estimatedDeliveryAt` | Previsão de entrega |
+| `customer.name` | Nome do cliente |
+| `customer.document` | Documento do cliente |
+| `deliveryAddress` | Endereço de entrega |
+| `items[].description` | Descrição do item |
+| `items[].price` | Preço do item |
+| `items[].quantity` | Quantidade, padrão `1` |
+| `createdAt` | Data de criação |
+
+## Observações
+
+- As rotas de `/orders` exigem JWT. Sem o header `Authorization`, a API responde **401**.
+- `npx prisma db seed` pode ser executado de novo: o usuário admin e os pedidos do seed são atualizados pelo número/e-mail.
+- Para inspecionar `deletedAt` depois de um `DELETE`, use `npx prisma studio`.
